@@ -124,7 +124,22 @@ yfinance 没有 API key 或 login 往返；`ensure_ready()` 只导入 SDK，并�
 1. `start_date` / `end_date` 和 `since_ts_millis` / `until_ts_millis` 会转换成 `start` / `end`，所以可选的 `FRAMEWORK` 分块策略可以复用现有 Paginator；反向日期分页如按索引列判断，需要调用方传入 `options={"date_field": "Date"}`。
 2. `YFRateLimitError` → 限流；`YFPricesMissingError` / `YFTickerMissingError` / `YFInvalidPeriodError` / `YFDataException` → 数据错误；`ConnectionError` / timeout / DNS 类错误 → 网络错误。**空 DataFrame 是正常结果**，不抛异常。
 
-## 9. 禁止事项
+## 9. Massive 方法映射
+
+Massive（Polygon.io 的新品牌）直接用 `urllib` 调 REST，不需要安装可选 SDK。`ensure_ready()` 只校验调用方传入的 `api_key` / `token`，并保存可选的 `base_url` / `timeout`；库不读 `MASSIVE_API_KEY`。
+
+| 方法 | 端点 | 说明 |
+| --- | --- | --- |
+| `tickers` | `/v3/reference/tickers` | 默认 `market=stocks`、`active=true`、`limit=1000`；`type=CS` / `ETF` 选择证券类别。 |
+| `grouped` | `/v2/aggs/grouped/locale/us/market/stocks/{date}` | 一次返回全美股当日行情；默认 `adjusted=false`、`include_otc=false`。 |
+| `aggs` | `/v2/aggs/ticker/{ticker}/range/{multiplier}/{timespan}/{from}/{to}` | `start_date`/`end_date` 与毫秒分块键映射为 `from`/`to`；默认 `adjusted=false`。 |
+
+两个约定：
+
+1. 一次 `collect_once` 对应一次 HTTP 请求。分页信息（`next_url`、`count`、`request_id`）放在 `DataFrame.attrs`；把 `next_url`（或裸 `cursor`）作为参数再传一次即可翻页。`next_url` 主机有白名单，且请求前会剥离其中可能携带的 `apiKey` 查询值。
+2. 保留原始单字母字段（`T,o,h,l,c,v,vw,n,t`），改名和时间戳转换交给 clean 层。HTTP `403` 是套餐限制（数据错误，不重试），`401` 认证失败，`429` 限流，`5xx` 网络错误。免费层调用方应注入 `RateLimitPolicy(interval_ms=12000)`。
+
+## 10. 禁止事项
 
 - 不要 import `darwin_config` / `darwin_logger` / writer / cleaner / loader；
 - 不要读取 `adapter.json` / `adapter_clean.json` / `mapping.json`；

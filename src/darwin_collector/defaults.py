@@ -26,6 +26,10 @@ DEFAULT_FTSHARE_MAX_TOKENS_RETRIES = 3
 # FinzData: API-key client defaults (code constants, not config).
 DEFAULT_FINZDATA_TIMEOUT = 60
 
+# Massive (Polygon.io): REST client defaults (code constants, not config).
+DEFAULT_MASSIVE_BASE_URL = "https://api.massive.com"
+DEFAULT_MASSIVE_TIMEOUT = 60
+
 # Key rotation (code constants, overridable via KeyRotationPolicy).
 DEFAULT_KEY_COOLDOWN_SECONDS = 30.0
 DEFAULT_KEY_AUTH_COOLDOWN_SECONDS = 300.0
@@ -51,6 +55,8 @@ __all__ = [
     "DEFAULT_FTSHARE_TIMEOUT",
     "DEFAULT_FTSHARE_MAX_TOKENS_RETRIES",
     "DEFAULT_FINZDATA_TIMEOUT",
+    "DEFAULT_MASSIVE_BASE_URL",
+    "DEFAULT_MASSIVE_TIMEOUT",
     "DEFAULT_KEY_COOLDOWN_SECONDS",
     "DEFAULT_KEY_AUTH_COOLDOWN_SECONDS",
     "DEFAULT_KEY_MAX_ROTATIONS",

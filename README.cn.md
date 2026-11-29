@@ -125,6 +125,7 @@ AdapterManager.collect(request)
 | ohlcvault | `darwin_collector.adapters.ohlcvault.OhlcvaultAdapter` | 可选 `{"mirrors": [...], "snapshot": ...}` | none |
 | finzdata | `darwin_collector.adapters.finzdata.FinzdataAdapter` | `{"api_key": ...}`（也接受 `token`） | none；可选 framework 分块 |
 | yfinance | `darwin_collector.adapters.yfinance.YfinanceAdapter` | 无需凭证；可选 `{"session": ...}` | none；可选 framework 分块 |
+| massive | `darwin_collector.adapters.massive.MassiveAdapter` | `{"api_key": ...}`（也接受 `token`）；可选 `base_url`、`timeout` | none；由调用方用 `next_url` 翻页 |
 
 注册方式一致：
 
@@ -155,6 +156,22 @@ result = manager.collect(CollectRequest(
 ```
 
 yfinance 无需 API key。`download`、`history`、`info`、`financials`、`dividends` 等 Ticker 成员直接映射官方 SDK；空 DataFrame 是正常结果而非异常。
+
+Massive（Polygon.io 的新名称）直接调用 REST API，不需要 SDK 或额外安装。`grouped` 一次调用即可取回某个日期全美股当日行情，默认原始未复权 OHLCV：
+
+```python
+from darwin_collector.adapters.massive import MassiveAdapter
+
+manager.register("massive", MassiveAdapter)
+result = manager.collect(CollectRequest(
+    source="massive",
+    method="grouped",
+    params={"date": "2026-11-27"},  # 默认 adjusted=false、include_otc=false
+    credentials={"api_key": "<your key>"},  # 库不读 MASSIVE_API_KEY
+))
+```
+
+`grouped` 返回字段 `T,o,h,l,c,v,vw,n,t`（保留原始单字母字段，留给 clean 层规范化）。`tickers` 支持 `type="CS"` / `"ETF"` 和 `active`；`aggs` 支持 `ticker`、`from`/`to`（或 `start_date`/`end_date`），返回单只标的日线。每个 DataFrame 的 `attrs` 都带 `next_url`、`count`、`request_id`；把 `next_url` 作为参数再传一次即可翻页。免费层限速 5 次/分钟，翻页时请设置 `Policies(rate_limit=RateLimitPolicy(interval_ms=12000))`。
 
 ---
 
@@ -259,7 +276,7 @@ results = manager.collect_parallel([
 - 任一 lane 失败时，等待已启动的 lane 结束后抛出首个异常。默认并发数为 `min(请求数, 8)`，可用 `max_workers=` 覆盖。
 - 仅支持带 key 的数据源（tushare / ftshare / tickflow / finzdata）。
 
-错误映射属于适配器契约：FinzData 的 `401` 映射认证错误、`429` 映射限流、`5xx` 映射网络错误，`403` 映射为不重试的数据错误；yfinance 的 `YFRateLimitError` 映射限流，数据缺失或参数无效映射数据错误，连接 / 超时映射网络错误。
+错误映射属于适配器契约：FinzData 的 `401` 映射认证错误、`429` 映射限流、`5xx` 映射网络错误，`403` 映射为不重试的数据错误；Massive 沿用同样的 HTTP 状态码映射；yfinance 的 `YFRateLimitError` 映射限流，数据缺失或参数无效映射数据错误，连接 / 超时映射网络错误。
 
 ---
 

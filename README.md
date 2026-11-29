@@ -125,6 +125,7 @@ Adapter instances are cached per manager and reused across `collect()` calls. `c
 | ohlcvault | `darwin_collector.adapters.ohlcvault.OhlcvaultAdapter` | optional `{"mirrors": [...], "snapshot": ...}` | none |
 | finzdata | `darwin_collector.adapters.finzdata.FinzdataAdapter` | `{"api_key": ...}` (`token` also accepted) | none; opt into framework chunking |
 | yfinance | `darwin_collector.adapters.yfinance.YfinanceAdapter` | none; optional `{"session": ...}` | none; opt into framework chunking |
+| massive | `darwin_collector.adapters.massive.MassiveAdapter` | `{"api_key": ...}` (`token` also accepted); optional `base_url`, `timeout` | none; caller follows `next_url` |
 
 Registration is identical for every source:
 
@@ -155,6 +156,22 @@ result = manager.collect(CollectRequest(
 ```
 
 yfinance needs no API key. `download`, `history`, `info`, `financials`, `dividends` and other Ticker members map to the official SDK; an empty DataFrame is a normal result, not an error.
+
+Massive (the new name for Polygon.io) uses the REST API directly — no SDK or extra install is needed. `grouped` returns the whole US market for one date in a single call, with raw OHLCV by default:
+
+```python
+from darwin_collector.adapters.massive import MassiveAdapter
+
+manager.register("massive", MassiveAdapter)
+result = manager.collect(CollectRequest(
+    source="massive",
+    method="grouped",
+    params={"date": "2026-11-27"},  # adjusted=false, include_otc=false by default
+    credentials={"api_key": "<your key>"},  # MASSIVE_API_KEY is never read
+))
+```
+
+`grouped` returns fields `T,o,h,l,c,v,vw,n,t` (raw, single-letter names preserved for the clean layer). `tickers` accepts `type="CS"` / `"ETF"` and `active`; `aggs` accepts `ticker`, `from`/`to` (or `start_date`/`end_date`) and returns one instrument's daily bars. Every frame carries `next_url`, `count` and `request_id` in `attrs`; pass `next_url` back as a param to page forward. The free tier allows 5 requests/minute, so set `Policies(rate_limit=RateLimitPolicy(interval_ms=12000))` when paginating.
 
 ---
 
@@ -259,7 +276,7 @@ results = manager.collect_parallel([
 - The first lane error propagates after all started lanes finish. Default concurrency is `min(requests, 8)`; override with `max_workers=`.
 - Supported for keyed sources only (tushare, ftshare, tickflow, finzdata).
 
-Error mapping is part of the adapter contract: FinzData maps `401` to auth error, `429` to rate limit, `5xx` to network error, and `403` to a data error that is not retried. yfinance maps `YFRateLimitError` to rate limit, missing / invalid data to data errors, and connection / timeout errors to network errors.
+Error mapping is part of the adapter contract: FinzData maps `401` to auth error, `429` to rate limit, `5xx` to network error, and `403` to a data error that is not retried. Massive uses the same HTTP status mapping. yfinance maps `YFRateLimitError` to rate limit, missing / invalid data to data errors, and connection / timeout errors to network errors.
 
 ---
 

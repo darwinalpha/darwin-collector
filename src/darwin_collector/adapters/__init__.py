@@ -1,6 +1,6 @@
 """Data-source adapters.
 
-All seven sources are implemented. Import a class directly from its subpackage:
+All eight sources are implemented. Import a class directly from its subpackage:
 
     from darwin_collector.adapters.tushare import TushareAdapter
     from darwin_collector.adapters.ftshare import FtshareAdapter
@@ -9,6 +9,7 @@ All seven sources are implemented. Import a class directly from its subpackage:
     from darwin_collector.adapters.ohlcvault import OhlcvaultAdapter
     from darwin_collector.adapters.finzdata import FinzdataAdapter
     from darwin_collector.adapters.yfinance import YfinanceAdapter
+    from darwin_collector.adapters.massive import MassiveAdapter
 """
 
 from .base import BaseAdapter

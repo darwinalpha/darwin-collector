@@ -140,7 +140,24 @@ Two conventions:
 
 ---
 
-## 9. Prohibited dependencies
+## 9. Massive method mapping
+
+Massive (Polygon.io's new brand) uses REST directly through `urllib`; no optional SDK is installed. `ensure_ready()` only validates the caller-supplied `api_key` / `token` and stores optional `base_url` / `timeout`; `MASSIVE_API_KEY` is never read.
+
+| Method | Endpoint | Notes |
+| --- | --- | --- |
+| `tickers` | `/v3/reference/tickers` | Defaults `market=stocks`, `active=true`, `limit=1000`; `type=CS` / `ETF` selects the instrument class. |
+| `grouped` | `/v2/aggs/grouped/locale/us/market/stocks/{date}` | One call returns the whole US market; `adjusted=false` and `include_otc=false` by default. |
+| `aggs` | `/v2/aggs/ticker/{ticker}/range/{multiplier}/{timespan}/{from}/{to}` | `start_date`/`end_date` and millisecond chunk keys map to `from`/`to`; `adjusted=false` by default. |
+
+Conventions:
+
+1. One `collect_once` call equals one HTTP request. Pagination metadata (`next_url`, `count`, `request_id`) is stored in `DataFrame.attrs`; pass `next_url` (or a bare `cursor`) back as a param for the next page. `next_url` hosts are allow-listed and any embedded `apiKey` query value is stripped before the request.
+2. Raw single-letter fields (`T,o,h,l,c,v,vw,n,t`) are preserved; renaming and timestamp conversion belong to the clean layer. HTTP `403` is a plan restriction (data error, no retry), `401` auth, `429` rate limit, `5xx` network. Free-tier callers should inject `RateLimitPolicy(interval_ms=12000)`.
+
+---
+
+## 10. Prohibited dependencies
 
 - Do not import `darwin_config`, `darwin_logger`, writer, cleaner or loader code;
 - Do not read `adapter.json`, `adapter_clean.json` or `mapping.json`;
