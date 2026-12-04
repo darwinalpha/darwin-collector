@@ -10,17 +10,17 @@
 - **无配置**：凭证与参数由调用方传入，库不读环境变量或 `adapter.json`
 - **策略可注入**：重试、限流、分页与 API key 轮换都是显式的 `Policies`
 - **统一异常**：类型化错误携带数据源、方法和尝试次数上下文
-- **SDK 按需安装**：硬依赖只有 `pandas`，每个数据源是一个 extra
+- **不绑定任何 vendor**：硬依赖只有 `pandas`，适配器与它的 SDK 都留在消费者项目里
 
 Python >= 3.10。
 
 ```bash
-pip install darwin-collector                       # 核心（仅 pandas）
-pip install 'darwin-collector[tushare]'            # 单个 SDK
-pip install 'darwin-collector[finzdata,yfinance]'  # 多个 SDK
-pip install 'darwin-collector[all]'                # 全部 SDK
-pip install 'darwin-collector[test]'               # 含 pytest
+pip install darwin-collector          # 核心（仅 pandas）
+pip install 'darwin-collector[test]'  # 含 pytest
 ```
+
+没有 SDK extra：vendor 适配器属于「知道这个 vendor 的项目」（见 §4），
+所以它的 SDK 是那个项目的依赖，不是本库的。
 
 ---
 
@@ -43,15 +43,15 @@ pip install 'darwin-collector[test]'               # 含 pytest
 
 ```python
 from darwin_collector import AdapterManager, CollectRequest
-from darwin_collector.adapters.tushare import TushareAdapter
+from my_project.adapters.vendor import VendorAdapter   # 你自己的适配器，见 §4
 
 manager = AdapterManager()
-manager.register("tushare", TushareAdapter)
+manager.register("vendor", VendorAdapter)
 
 request = CollectRequest(
-    source="tushare",
+    source="vendor",
     method="daily",
-    params={"ts_code": "000001.SZ", "start_date": "20240101", "end_date": "20240131"},
+    params={"symbol": "000001.SZ", "start_date": "2024-01-01", "end_date": "2024-01-31"},
     credentials={"token": "<your token>"},  # 由调用方解析后传入
 )
 result = manager.collect(request)
@@ -114,64 +114,58 @@ AdapterManager.collect(request)
 
 ---
 
-## 4. 支持的数据源
+## 4. 接一个数据源
 
-| 数据源 | 导入路径 | 凭证（由调用方传入） | 分页模式 |
-| --- | --- | --- | --- |
-| tushare | `darwin_collector.adapters.tushare.TushareAdapter` | `{"token": ...}` | framework（反向日期） |
-| ftshare | `darwin_collector.adapters.ftshare.FtshareAdapter` | `{"api_keys": [...]}` 或 `{"api_key": ...}` | adapter（SDK 内部翻页）；可选 framework 分块 |
-| tickflow | `darwin_collector.adapters.tickflow.TickflowAdapter` | `{"token": ...}` | framework（毫秒切片） |
-| baostock | `darwin_collector.adapters.baostock.BaostockAdapter` | 无需凭证 | none |
-| ohlcvault | `darwin_collector.adapters.ohlcvault.OhlcvaultAdapter` | 可选 `{"mirrors": [...], "snapshot": ...}` | none |
-| finzdata | `darwin_collector.adapters.finzdata.FinzdataAdapter` | `{"api_key": ...}`（也接受 `token`） | none；可选 framework 分块 |
-| yfinance | `darwin_collector.adapters.yfinance.YfinanceAdapter` | 无需凭证；可选 `{"session": ...}` | none；可选 framework 分块 |
-| massive | `darwin_collector.adapters.massive.MassiveAdapter` | `{"api_key": ...}`（也接受 `token`）；可选 `base_url`、`timeout` | none；由调用方用 `next_url` 翻页 |
+本库**不内置任何适配器**。唯一的判据是：这条知识只对某一个源成立，还是对任意源都成立？
 
-注册方式一致：
+| 知识 | 归属 |
+| --- | --- |
+| 接口路由、业务错误码 → 异常、响应信封、认证头、base_url / timeout 默认值 | 消费者 |
+| 新的翻页策略、通用重试/退避规则、key 池、chunk 切分 | 本库 |
+
+在自己的项目里继承 `BaseAdapter` 并注册即可 —— 不需要 fork，也不需要提 PR：
 
 ```python
-from darwin_collector.adapters.baostock import BaostockAdapter
+from typing import Any
 
-manager.register("baostock", BaostockAdapter)
-result = manager.collect(CollectRequest(
-    source="baostock",
-    method="query_history_k_data_plus",
-    params={"code": "sh.000001", "start_date": "20240101", "end_date": "20240131",
-            "fields": "date,code,close", "frequency": "d"},
-))
+import pandas as pd
+
+from darwin_collector import AdapterAuthError, AdapterManager, CollectRequest, PaginationMode
+from darwin_collector.adapters import BaseAdapter
+
+
+class VendorAdapter(BaseAdapter):
+    pagination_mode = PaginationMode.NONE
+    key_fields = ("token",)          # 哪些凭证字段装这个源的 key，按优先级
+
+    def get_source_name(self) -> str:
+        return "vendor"
+
+    def ensure_ready(self, credentials=None) -> None:
+        pool = self._init_key_pool(credentials)      # 逗号分隔的多 key 自动拆
+        if pool is None or pool.size == 0:
+            raise AdapterAuthError("vendor 需要 credentials['token']")
+        self._warm_client(self._build_client)        # 每个 key 一个 client
+        self._initialized = True
+
+    def collect_once(self, method: str, **kwargs: Any) -> pd.DataFrame:
+        def invoke(key):
+            client = self._cached_client(key, self._build_client)
+            return pd.DataFrame(client.get(method, **kwargs))
+        return self._run_with_keys(invoke)
+
+
+manager = AdapterManager()
+manager.register("vendor", VendorAdapter)
 ```
 
-FinzData 直接映射官方 `finzdata.Client` 的方法名（`prices`、`minutes`、`cot`、`futures`、`macro`、`gex`、`fundamentals`、`valuation`、`datasets`、`me` 等），也支持 yfinance 风格别名（`history`、`download`）：
+包外子类能力对等：`_run_with_keys` / `_cached_client` / `_init_key_pool` /
+`_to_dataframe` 都在契约内，key 轮换与结果规整的行为完全一致。
 
-```python
-from darwin_collector.adapters.finzdata import FinzdataAdapter
-
-manager.register("finzdata", FinzdataAdapter)
-result = manager.collect(CollectRequest(
-    source="finzdata",
-    method="prices",
-    params={"symbol": "MSFT", "start": "2025-01-01", "end": "2025-01-31"},
-    credentials={"api_key": "<your key>"},  # 库不读 FINZDATA_API_KEY
-))
-```
-
-yfinance 无需 API key。`download`、`history`、`info`、`financials`、`dividends` 等 Ticker 成员直接映射官方 SDK；空 DataFrame 是正常结果而非异常。
-
-Massive（Polygon.io 的新名称）直接调用 REST API，不需要 SDK 或额外安装。`grouped` 一次调用即可取回某个日期全美股当日行情，默认原始未复权 OHLCV：
-
-```python
-from darwin_collector.adapters.massive import MassiveAdapter
-
-manager.register("massive", MassiveAdapter)
-result = manager.collect(CollectRequest(
-    source="massive",
-    method="grouped",
-    params={"date": "2026-11-27"},  # 默认 adjusted=false、include_otc=false
-    credentials={"api_key": "<your key>"},  # 库不读 MASSIVE_API_KEY
-))
-```
-
-`grouped` 返回字段 `T,o,h,l,c,v,vw,n,t`（保留原始单字母字段，留给 clean 层规范化）。`tickers` 支持 `type="CS"` / `"ETF"` 和 `active`；`aggs` 支持 `ticker`、`from`/`to`（或 `start_date`/`end_date`），返回单只标的日线。每个 DataFrame 的 `attrs` 都带 `next_url`、`count`、`request_id`；把 `next_url` 作为参数再传一次即可翻页。免费层限速 5 次/分钟，翻页时请设置 `Policies(rate_limit=RateLimitPolicy(interval_ms=12000))`。
+完整的参考消费者是
+[darwin-fetcher](https://github.com/darwinalpha/darwin-fetcher)：十个 vendor 适配器
+（tushare、baostock、ftshare、zzshare、tickflow、ohlcvault、finzdata、yfinance、
+massive、fuyao），它们的凭证、翻页模式和踩过的坑都在那边的 `docs/adapters.md`。
 
 ---
 

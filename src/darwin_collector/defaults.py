@@ -2,6 +2,10 @@
 
 These are code constants, not values read from any configuration file.
 Callers may override them by passing a ``Policies`` object.
+
+Only *generic* defaults live here. A vendor's base URL, timeout or retry knob
+is not generic: it belongs to the consumer that knows that vendor (see
+``darwin_collector.adapters``).
 """
 
 DEFAULT_MAX_ATTEMPTS = 3
@@ -18,26 +22,11 @@ DEFAULT_PAGE_SIZE = 500
 DEFAULT_DATE_FIELD = "trade_date"
 DEFAULT_MAX_EMPTY_CHUNKS = 3
 
-# FTShare: token rotation / request defaults (code constants, not config).
-DEFAULT_FTSHARE_BASE_URL = "https://market.ft.tech/gateway/"
-DEFAULT_FTSHARE_TIMEOUT = 60
-DEFAULT_FTSHARE_MAX_TOKENS_RETRIES = 3
-
-# FinzData: API-key client defaults (code constants, not config).
-DEFAULT_FINZDATA_TIMEOUT = 60
-
-# Massive (Polygon.io): REST client defaults (code constants, not config).
-DEFAULT_MASSIVE_BASE_URL = "https://api.massive.com"
-DEFAULT_MASSIVE_TIMEOUT = 60
-
 # Key rotation (code constants, overridable via KeyRotationPolicy).
 DEFAULT_KEY_COOLDOWN_SECONDS = 30.0
 DEFAULT_KEY_AUTH_COOLDOWN_SECONDS = 300.0
 DEFAULT_KEY_MAX_ROTATIONS = 3
 DEFAULT_MAX_PARALLEL_LANES = 8
-
-# SDK capability flags declared by adapters.
-FTSHARE_SDK_PAGINATES = True  # fetch_all()/get_paginated() paginate internally
 
 __all__ = [
     "DEFAULT_MAX_ATTEMPTS",
@@ -51,15 +40,8 @@ __all__ = [
     "DEFAULT_PAGE_SIZE",
     "DEFAULT_DATE_FIELD",
     "DEFAULT_MAX_EMPTY_CHUNKS",
-    "DEFAULT_FTSHARE_BASE_URL",
-    "DEFAULT_FTSHARE_TIMEOUT",
-    "DEFAULT_FTSHARE_MAX_TOKENS_RETRIES",
-    "DEFAULT_FINZDATA_TIMEOUT",
-    "DEFAULT_MASSIVE_BASE_URL",
-    "DEFAULT_MASSIVE_TIMEOUT",
     "DEFAULT_KEY_COOLDOWN_SECONDS",
     "DEFAULT_KEY_AUTH_COOLDOWN_SECONDS",
     "DEFAULT_KEY_MAX_ROTATIONS",
     "DEFAULT_MAX_PARALLEL_LANES",
-    "FTSHARE_SDK_PAGINATES",
 ]

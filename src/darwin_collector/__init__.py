@@ -16,7 +16,7 @@ from .backend import Backend, resolve_backend
 from .policies import KeyRotationPolicy
 from .key_pool import KeyPool, split_keys
 
-__version__ = "0.1.4"
+__version__ = "0.2.0"
 
 __all__ = [
     "CollectRequest",

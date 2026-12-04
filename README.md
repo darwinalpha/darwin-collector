@@ -10,17 +10,17 @@ It does not read configuration files, write files, clean data, or perform cross-
 - **Configuration-free** — credentials and parameters are passed in; the library never reads env vars or `adapter.json`
 - **Policy injection** — retry, rate limiting, pagination and API-key rotation are explicit `Policies`
 - **Unified errors** — typed exceptions carry source, method and attempt context
-- **SDKs are optional** — only `pandas` is a hard dependency; each data source is an extra
+- **No vendor dependencies** — only `pandas` is required; adapters and their SDKs live in the consumer
 
 Python >= 3.10.
 
 ```bash
-pip install darwin-collector                       # core (pandas only)
-pip install 'darwin-collector[tushare]'            # one SDK
-pip install 'darwin-collector[finzdata,yfinance]'  # several SDKs
-pip install 'darwin-collector[all]'                # every SDK
-pip install 'darwin-collector[test]'               # with pytest
+pip install darwin-collector         # core (pandas only)
+pip install 'darwin-collector[test]' # with pytest
 ```
+
+There are no SDK extras: a vendor adapter belongs to the project that knows that
+vendor (see §4), so its SDK is that project's dependency, not this library's.
 
 ---
 
@@ -43,15 +43,15 @@ Built-in defaults are code constants in `defaults.py`; all other values are supp
 
 ```python
 from darwin_collector import AdapterManager, CollectRequest
-from darwin_collector.adapters.tushare import TushareAdapter
+from my_project.adapters.vendor import VendorAdapter   # your adapter, see §4
 
 manager = AdapterManager()
-manager.register("tushare", TushareAdapter)
+manager.register("vendor", VendorAdapter)
 
 request = CollectRequest(
-    source="tushare",
+    source="vendor",
     method="daily",
-    params={"ts_code": "000001.SZ", "start_date": "20240101", "end_date": "20240131"},
+    params={"symbol": "000001.SZ", "start_date": "2024-01-01", "end_date": "2024-01-31"},
     credentials={"token": "<your token>"},  # parsed by the caller
 )
 result = manager.collect(request)
@@ -114,64 +114,61 @@ Adapter instances are cached per manager and reused across `collect()` calls. `c
 
 ---
 
-## 4. Supported sources
+## 4. Adding a source
 
-| Source | Import path | Credentials (passed by caller) | Pagination mode |
-| --- | --- | --- | --- |
-| tushare | `darwin_collector.adapters.tushare.TushareAdapter` | `{"token": ...}` | framework (reverse date) |
-| ftshare | `darwin_collector.adapters.ftshare.FtshareAdapter` | `{"api_keys": [...]}` or `{"api_key": ...}` | adapter (SDK paginates internally); opt into framework chunking |
-| tickflow | `darwin_collector.adapters.tickflow.TickflowAdapter` | `{"token": ...}` | framework (millisecond chunks) |
-| baostock | `darwin_collector.adapters.baostock.BaostockAdapter` | none | none |
-| ohlcvault | `darwin_collector.adapters.ohlcvault.OhlcvaultAdapter` | optional `{"mirrors": [...], "snapshot": ...}` | none |
-| finzdata | `darwin_collector.adapters.finzdata.FinzdataAdapter` | `{"api_key": ...}` (`token` also accepted) | none; opt into framework chunking |
-| yfinance | `darwin_collector.adapters.yfinance.YfinanceAdapter` | none; optional `{"session": ...}` | none; opt into framework chunking |
-| massive | `darwin_collector.adapters.massive.MassiveAdapter` | `{"api_key": ...}` (`token` also accepted); optional `base_url`, `timeout` | none; caller follows `next_url` |
+This library ships **no adapters**. The two test: does the knowledge hold for
+exactly one source, or for any source?
 
-Registration is identical for every source:
+| Knowledge | Belongs to |
+| --- | --- |
+| Endpoint routes, business code -> exception mapping, response envelope, auth header, base_url / timeout defaults | The consumer |
+| A new pagination strategy, generic retry/backoff rule, key pool, chunk splitting | This library |
+
+Subclass `BaseAdapter` in your own project and register the class -- no fork, no PR:
 
 ```python
-from darwin_collector.adapters.baostock import BaostockAdapter
+from typing import Any
 
-manager.register("baostock", BaostockAdapter)
-result = manager.collect(CollectRequest(
-    source="baostock",
-    method="query_history_k_data_plus",
-    params={"code": "sh.000001", "start_date": "20240101", "end_date": "20240131",
-            "fields": "date,code,close", "frequency": "d"},
-))
+import pandas as pd
+
+from darwin_collector import AdapterManager, CollectRequest, PaginationMode
+from darwin_collector.adapters import BaseAdapter
+
+
+class VendorAdapter(BaseAdapter):
+    pagination_mode = PaginationMode.NONE
+    key_fields = ("token",)          # credential fields holding this source's keys
+
+    def get_source_name(self) -> str:
+        return "vendor"
+
+    def ensure_ready(self, credentials=None) -> None:
+        pool = self._init_key_pool(credentials)      # splits comma-separated keys
+        if pool is None or pool.size == 0:
+            raise AdapterAuthError("vendor needs credentials['token']")
+        self._warm_client(self._build_client)        # one client per key
+        self._initialized = True
+
+    def collect_once(self, method: str, **kwargs: Any) -> pd.DataFrame:
+        def invoke(key):
+            client = self._cached_client(key, self._build_client)
+            return pd.DataFrame(client.get(method, **kwargs))
+        return self._run_with_keys(invoke)
+
+
+manager = AdapterManager()
+manager.register("vendor", VendorAdapter)
 ```
 
-FinzData uses the official `finzdata.Client` method names (`prices`, `minutes`, `cot`, `futures`, `macro`, `gex`, `fundamentals`, `valuation`, `datasets`, `me`, ...) plus yfinance-style aliases (`history`, `download`):
+Out-of-tree subclasses are first-class: `_run_with_keys` / `_cached_client` /
+`_init_key_pool` / `_to_dataframe` are part of the contract, so key rotation and
+frame normalisation behave exactly as they do in any other adapter.
 
-```python
-from darwin_collector.adapters.finzdata import FinzdataAdapter
-
-manager.register("finzdata", FinzdataAdapter)
-result = manager.collect(CollectRequest(
-    source="finzdata",
-    method="prices",
-    params={"symbol": "MSFT", "start": "2025-01-01", "end": "2025-01-31"},
-    credentials={"api_key": "<your key>"},  # FINZDATA_API_KEY is never read
-))
-```
-
-yfinance needs no API key. `download`, `history`, `info`, `financials`, `dividends` and other Ticker members map to the official SDK; an empty DataFrame is a normal result, not an error.
-
-Massive (the new name for Polygon.io) uses the REST API directly — no SDK or extra install is needed. `grouped` returns the whole US market for one date in a single call, with raw OHLCV by default:
-
-```python
-from darwin_collector.adapters.massive import MassiveAdapter
-
-manager.register("massive", MassiveAdapter)
-result = manager.collect(CollectRequest(
-    source="massive",
-    method="grouped",
-    params={"date": "2026-11-27"},  # adjusted=false, include_otc=false by default
-    credentials={"api_key": "<your key>"},  # MASSIVE_API_KEY is never read
-))
-```
-
-`grouped` returns fields `T,o,h,l,c,v,vw,n,t` (raw, single-letter names preserved for the clean layer). `tickers` accepts `type="CS"` / `"ETF"` and `active`; `aggs` accepts `ticker`, `from`/`to` (or `start_date`/`end_date`) and returns one instrument's daily bars. Every frame carries `next_url`, `count` and `request_id` in `attrs`; pass `next_url` back as a param to page forward. The free tier allows 5 requests/minute, so set `Policies(rate_limit=RateLimitPolicy(interval_ms=12000))` when paginating.
+A full, runnable reference consumer is
+[darwin-fetcher](https://github.com/darwinalpha/darwin-fetcher): ten vendor
+adapters (tushare, baostock, ftshare, zzshare, tickflow, ohlcvault, finzdata,
+yfinance, massive, fuyao) with their credentials, pagination modes and vendor
+quirks documented in its own `docs/adapters.md`.
 
 ---
 
@@ -226,7 +223,7 @@ All chunk strategies are bounded by `max_iterations` / `max_pages` and stop afte
 
 ## 6. Multiple API keys and rotation
 
-Keyed sources (tushare, ftshare, tickflow, finzdata) share a library-level pool. A credential value containing commas is split automatically; lists work too:
+Every adapter that declares `key_fields` shares a library-level pool. A credential value containing commas is split automatically; lists work too:
 
 ```python
 credentials={"token": "key1, key2, key3"}     # three keys

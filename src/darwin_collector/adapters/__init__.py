@@ -1,16 +1,21 @@
-"""Data-source adapters.
+"""The adapter contract.
 
-All nine sources are implemented. Import a class directly from its subpackage:
+This package ships the contract only -- ``BaseAdapter`` -- and no first-party
+adapters. Vendor glue belongs to the consumer: a data source's endpoint routes,
+business-code table, response envelope, auth header and vendor defaults are
+knowledge that holds for exactly one source, so it does not belong in a generic
+library.
 
-    from darwin_collector.adapters.tushare import TushareAdapter
-    from darwin_collector.adapters.ftshare import FtshareAdapter
-    from darwin_collector.adapters.tickflow import TickflowAdapter
-    from darwin_collector.adapters.baostock import BaostockAdapter
-    from darwin_collector.adapters.ohlcvault import OhlcvaultAdapter
-    from darwin_collector.adapters.finzdata import FinzdataAdapter
-    from darwin_collector.adapters.yfinance import YfinanceAdapter
-    from darwin_collector.adapters.massive import MassiveAdapter
-    from darwin_collector.adapters.zzshare import ZzshareAdapter
+Subclass ``BaseAdapter`` in your own project and register the class:
+
+    from darwin_collector.adapters import BaseAdapter
+    from my_project.adapters.vendor import VendorAdapter
+
+    manager.register("vendor", VendorAdapter)
+
+Out-of-tree subclasses are first-class: the protected helpers on the base class
+(``_run_with_keys`` / ``_cached_client`` / ``_init_key_pool`` / ``_to_dataframe``)
+are part of the contract, so key rotation and pagination work the same way.
 """
 
 from .base import BaseAdapter

@@ -1,6 +1,6 @@
 [project]
 name = "darwin-collector"
-version = "0.1.4"
+version = "0.2.0"
 description = "Configuration-free data collection library: register adapters, run one collection task, return a result"
 readme = "README.md"
 authors = [
@@ -23,24 +23,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-tushare = ["tushare>=1.2"]
-ftshare = ["ftshare"]
-tickflow = ["tickflow"]
-baostock = ["baostock"]
-ohlcvault = ["ohlcvault[pandas]"]
-finzdata = ["finzdata>=0.1.19"]
-yfinance = ["yfinance>=1.8.0"]
-zzshare = ["zzshare>=0.4.19"]
-all = [
-    "tushare>=1.2",
-    "ftshare",
-    "tickflow",
-    "baostock",
-    "ohlcvault[pandas]",
-    "finzdata>=0.1.19",
-    "yfinance>=1.8.0",
-    "zzshare>=0.4.19",
-]
+# No vendor SDK extras: adapters (and their SDKs) live in the consumer.
 test = ["pytest>=7.0"]
 
 [project.urls]
