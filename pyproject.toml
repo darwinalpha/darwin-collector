@@ -30,6 +30,7 @@ baostock = ["baostock"]
 ohlcvault = ["ohlcvault[pandas]"]
 finzdata = ["finzdata>=0.1.19"]
 yfinance = ["yfinance>=1.8.0"]
+zzshare = ["zzshare>=0.4.19"]
 all = [
     "tushare>=1.2",
     "ftshare",
@@ -38,6 +39,7 @@ all = [
     "ohlcvault[pandas]",
     "finzdata>=0.1.19",
     "yfinance>=1.8.0",
+    "zzshare>=0.4.19",
 ]
 test = ["pytest>=7.0"]
 
